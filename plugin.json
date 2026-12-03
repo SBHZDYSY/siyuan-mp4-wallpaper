@@ -1,0 +1,24 @@
+{
+  "name": "siyuan-mp4-wallpaper",
+  "author": "SBHZDYSY",
+  "url": "https://github.com/SBHZDYSY/siyuan-mp4-wallpaper",
+  "version": "0.8.7",
+  "minAppVersion": "3.8.0",
+  "backends": ["windows"],
+  "frontends": ["desktop"],
+  "icon": "icon.png",
+  "preview": "preview.png",
+  "displayName": {
+    "default": "MP4 动态壁纸",
+    "zh_CN": "MP4 动态壁纸"
+  },
+  "description": {
+    "default": "Play MP4 videos from folders you choose as the whole SiYuan background.",
+    "zh_CN": "用自定义目录中的 MP4 视频作为思源整个应用的背景"
+  },
+  "readme": {
+    "default": "README.md",
+    "zh_CN": "README.md"
+  },
+  "keywords": ["wallpaper", "background", "video", "mp4", "壁纸", "背景", "视频"]
+}
