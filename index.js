@@ -1743,7 +1743,8 @@ html.mp4wp-vars #layouts .layout__center .protyle-toolbar {
         }
 
         this.mask.style.backgroundColor = parseColor(cfg.maskColor) ? cfg.maskColor : "#000000";
-        this.mask.style.opacity = String(clamp(num(cfg.maskOpacity, 0.25), 0, 1));
+        const maskOpacity = clamp(num(cfg.maskOpacity, 0.25), 0, 1);
+        this.mask.style.opacity = String(maskOpacity);
 
         const blur = clamp(num(cfg.blur, 0), 0, 40);
         const brightness = clamp(num(cfg.brightness, 1), 0.4, 1.6);
@@ -1783,7 +1784,7 @@ html.mp4wp-vars #layouts .layout__center .protyle-toolbar {
         }
         this.root.style.display = "";
         if (!this.shown && cfg.fadeIn) {
-            this.fadeInTo(targetFilter);
+            this.fadeInTo(targetFilter, maskOpacity);
         } else {
             this.cancelFade();
             this.video.style.filter = targetFilter;
@@ -1888,31 +1889,36 @@ html.mp4wp-vars #layouts .layout__center .protyle-toolbar {
         if (this.video) {
             this.video.style.transition = "";
         }
+        if (this.mask) {
+            this.mask.style.transition = "";
+        }
     }
 
-    fadeInTo(target) {
+    fadeInTo(targetFilter, maskOpacity) {
         this.cancelFade();
         this.shown = true;
         const video = this.video;
-        if (!video) {
+        const mask = this.mask;
+        if (!video || !mask) {
             return;
         }
-        video.style.transition = `opacity ${FADE_IN_MS}ms ease`;
-        video.style.filter = target;
-        video.style.opacity = "0";
-        void video.offsetWidth;
+        video.style.filter = targetFilter;
+        video.style.opacity = "";
+        mask.style.transition = `opacity ${FADE_IN_MS}ms ease`;
+        mask.style.opacity = "1";
+        void mask.offsetWidth;
         this.fadeRaf = requestAnimationFrame(() => {
             this.fadeRaf = 0;
-            if (!this.shown || !this.video) {
+            if (!this.shown || !this.mask) {
                 return;
             }
-            this.video.style.opacity = "1";
+            this.mask.style.opacity = String(maskOpacity);
         });
         this.fadeTimer = setTimeout(() => {
             this.fadeTimer = null;
-            if (this.video) {
-                this.video.style.transition = "";
-                this.video.style.opacity = "";
+            if (this.mask) {
+                this.mask.style.transition = "";
+                this.mask.style.opacity = String(maskOpacity);
             }
         }, FADE_IN_MS + 200);
     }
@@ -1920,24 +1926,26 @@ html.mp4wp-vars #layouts .layout__center .protyle-toolbar {
     fadeOut() {
         this.cancelFade();
         const video = this.video;
+        const mask = this.mask;
         this.shown = false;
-        if (!video || !this.root) {
+        if (!video || !this.root || !mask) {
             this.removeClasses();
             if (this.root) {
                 this.root.style.display = "none";
             }
             return;
         }
-        video.style.transition = `opacity ${FADE_OUT_MS}ms ease`;
-        video.style.opacity = "0";
+        mask.style.transition = `opacity ${FADE_OUT_MS}ms ease`;
+        mask.style.opacity = "1";
         this.fadeTimer = setTimeout(() => {
             this.fadeTimer = null;
             this.removeClasses();
             if (this.root) {
                 this.root.style.display = "none";
             }
-            video.style.transition = "";
-            video.style.opacity = "";
+            mask.style.transition = "";
+            mask.style.opacity = "";
+            video.style.transform = "";
             video.style.filter = "";
             try {
                 video.pause();
