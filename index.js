@@ -12,6 +12,9 @@ const THUMB_MEMORY_LIMIT = 300;
 const DIALOG_ALPHA_FLOOR = 0.55;
 const FADE_IN_MS = 3000;
 const FADE_OUT_MS = 3000;
+const GLASS_BLUR_PX = 8;
+const GLASS_ALPHA = 0.36;
+const MAX_PLUGIN_PAGE_BG = 100;
 
 const MIME_TYPES = {
     ".mp4": "video/mp4",
@@ -46,6 +49,9 @@ const DEFAULTS = {
     brightness: 1,
     contrast: 1,
     saturation: 1,
+    quoteBlur: true,
+    fixedHeaderMask: true,
+    pluginPageBg: [],
     maskColor: "#000000",
     maskOpacity: 0.6,
     uiStrength: 0,
@@ -143,6 +149,7 @@ const FALLBACK_I18N = {
     secSound: "声音",
     secPower: "节能",
     secPerf: "测试性能监控",
+    secOther: "其他",
     secReset: "重置设置",
     weDirLabel: "wallpaper-engine 目录",
     weDirHint: "Wallpaper Engine 文件路径，每行一个；读取视频同目录的 project.json",
@@ -156,6 +163,31 @@ const FALLBACK_I18N = {
     brightness: "亮度",
     contrast: "对比度",
     saturation: "饱和度",
+    quoteBlur: "引述块模糊",
+    quoteBlurHint: "为引述块启用毛玻璃背景模糊",
+    fixedHeaderMask: "表头固定时隐藏表头下列表",
+    fixedHeaderMaskHint: "数据库表头吸顶固定时，把被表头盖住的列表行裁掉；关闭可省去滚动时的额外计算",
+    pluginPageBg: "自定义其他插件文档页弹窗背景",
+    pluginPageBgHint: "为其他插件打开的文档页里的弹窗/面板加一层毛玻璃背景模糊（与引述块模糊一致）；用 -关键词- 标记当前页标题关键词（如 -某个插件-日志 只用 -某个插件- 匹配，多个取第一个，其余文字仅作备注；未用 -关键词- 标记的项不生效）；括号里的内容忽略",
+    pluginPageBgEdit: "自定义其他插件文档页弹窗背景",
+    pluginPageBgEditItem: "编辑元素",
+    pluginPageBgTitle: "自定义其他插件文档页弹窗背景",
+    pluginPageBgAdd: "添加元素",
+    pluginPageBgPlaceholder: "粘贴元素 HTML 或 CSS 选择器",
+    pluginPageBgSelectorHint: "在开发者工具中右键目标元素 → 复制 → 复制元素（或复制 outerHTML），粘贴后会自动识别成选择器",
+    pluginPageBgConfirm: "确认",
+    pluginPageBgEmpty: "暂无自定义项，点右上角「+」添加",
+    pluginPageBgEmptySelector: "选择器不能为空",
+    pluginPageBgInvalid: "选择器无效，请检查 CSS 语法",
+    pluginPageBgDuplicate: "该选择器已存在",
+    pluginPageBgUnrecognized: "无法识别该元素或选择器，请检查粘贴内容",
+    pluginPageBgLimit: "最多只能添加 {0} 项",
+    pluginPageBgName: "自定义 {0}",
+    pluginPageBgNamePlaceholder: "名称（用 -关键词- 标记页标题，其余为备注）",
+    pluginPageBgDelete: "删除该项",
+    pluginPageBgSave: "保存",
+    pluginPageBgMatchCount: "已保存，当前匹配 {0} 个元素",
+    pluginPageBgMatchNone: "已保存，但当前页面没有匹配到元素，请检查选择器",
     fitNone: "居中",
     fitFill: "拉伸",
     flipX: "水平翻转",
@@ -166,8 +198,8 @@ const FALLBACK_I18N = {
     pauseOnBattery: "使用电池时暂停",
     startPaused: "重启后从暂停开始",
     perfEnable: "启用性能监控",
-    fadeIn: "模糊渐显 / 渐隐",
-    fadeInHint: "启用壁纸时由模糊逐渐清晰，关闭时由清晰逐渐模糊",
+    fadeIn: "启动 / 关闭时淡入淡出",
+    fadeInHint: "启用壁纸时淡入、关闭时淡出（仅透明度过渡，不做全屏模糊，降低启动时的 GPU 开销）",
     autoPlayBlocked: "壁纸未能自动播放，可能被系统自动播放策略阻断；点击顶栏控件可手动播放",
     winOnly: "仅支持 Windows",
     perfVideoFps: "壁纸帧率",
@@ -225,6 +257,13 @@ html.mp4wp #status, html.mp4wp #status * {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
 }
+/* 壁纸模式下禁用全部毛玻璃（引述块模糊由下方规则以更高优先级单独开启），避免插件页面自带的 blur 每帧采样壁纸 */
+html.mp4wp body *,
+html.mp4wp body *::before,
+html.mp4wp body *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
 
 html.mp4wp .layout__dockl *:not(.dock__item):not(.b3-list-item):not(.b3-button):not(button):not(input):not(select):not(textarea):not(.b3-switch):not(.b3-slider):not(.code-block):not(img):not(video),
 html.mp4wp .layout__dockr *:not(.dock__item):not(.b3-list-item):not(.b3-button):not(button):not(input):not(select):not(textarea):not(.b3-switch):not(.b3-slider):not(.code-block):not(img):not(video),
@@ -232,12 +271,13 @@ html.mp4wp .layout__dockb *:not(.dock__item):not(.b3-list-item):not(.b3-button):
 html.mp4wp #dockLeft *:not(.dock__item):not(.b3-list-item):not(.b3-button):not(button):not(input):not(select):not(textarea):not(.b3-switch):not(.b3-slider):not(.code-block):not(img):not(video),
 html.mp4wp #dockRight *:not(.dock__item):not(.b3-list-item):not(.b3-button):not(button):not(input):not(select):not(textarea):not(.b3-switch):not(.b3-slider):not(.code-block):not(img):not(video),
 html.mp4wp #dockBottom *:not(.dock__item):not(.b3-list-item):not(.b3-button):not(button):not(input):not(select):not(textarea):not(.b3-switch):not(.b3-slider):not(.code-block):not(img):not(video) { background-color: transparent !important; }
-html.mp4wp .layout__center *:not(.b3-button):not(button):not(input):not(select):not(textarea):not(.b3-switch):not(.b3-slider):not(.b3-menu):not(.b3-dialog):not(.protyle-util):not(.code-block):not(.b3-list-item):not(img):not(video) { background-color: transparent !important; background-image: none !important; backdrop-filter: none !important; }
+html.mp4wp .layout__center *:not(.b3-button):not(button):not(input):not(select):not(textarea):not(.b3-switch):not(.b3-slider):not(.b3-menu):not(.b3-dialog):not(.protyle-util):not(.code-block):not(.b3-list-item):not(img):not(video) { background-color: transparent !important; background-image: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 html.mp4wp #layouts .protyle-breadcrumb, html.mp4wp #layouts .protyle-breadcrumb * {
     background-color: transparent !important;
     background-image: none !important;
     box-shadow: none !important;
     backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
 }
 
 .mp4wp-mini { display: flex; align-items: center; gap: 4px; width: auto !important; padding: 0 6px !important; }
@@ -249,12 +289,12 @@ html.mp4wp #layouts .protyle-breadcrumb, html.mp4wp #layouts .protyle-breadcrumb
 
 const PANEL_CSS = `
 .mp4wp-hint { opacity: .6; font-size: 12px; line-height: 1.5; }
-.mp4wp-actions { display: flex; align-items: center; gap: 8px; }
-.mp4wp-status { font-size: 12px; opacity: .75; }
-.mp4wp-range { display: flex; align-items: center; gap: 8px; width: 210px; }
-.mp4wp-slider { flex: 1; }
-.mp4wp-value { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; }
-.mp4wp-lib { width: 320px; max-height: 180px; overflow: auto; border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius); }
+.mp4wp-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.mp4wp-status { font-size: 12px; opacity: .75; font-variant-numeric: tabular-nums; }
+.mp4wp-range { display: flex; align-items: center; gap: 8px; width: clamp(240px, 30vw, 420px); max-width: 100%; }
+.mp4wp-slider { flex: 1; accent-color: var(--b3-theme-primary); }
+.mp4wp-value { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--b3-theme-on-surface); }
+.mp4wp-lib { width: 340px; max-height: 230px; overflow: auto; border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius); background-color: var(--b3-theme-background); }
 .mp4wp-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; border-bottom: 1px solid var(--b3-border-color); }
 .mp4wp-item:last-child { border-bottom: none; }
 .mp4wp-item:hover { background-color: var(--b3-list-hover); }
@@ -262,47 +302,51 @@ const PANEL_CSS = `
 .mp4wp-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp4wp-size { font-size: 12px; opacity: .6; white-space: nowrap; }
 .mp4wp-empty { padding: 12px; font-size: 12px; opacity: .6; }
-.mp4wp-group { padding: 6px 10px; font-size: 12px; font-weight: 600; opacity: .7; border-bottom: 1px solid var(--b3-border-color); background-color: var(--b3-theme-surface); }
-.mp4wp-rating { display: flex; flex-wrap: wrap; gap: 4px 14px; max-width: 320px; }
-.mp4wp-rating__item { display: flex; align-items: center; gap: 6px; font-size: 13px; }
-.mp4wp-perf { position: fixed; right: 12px; bottom: 12px; z-index: 9999; padding: 4px 8px; font-size: 12px; line-height: 1.4; color: var(--b3-theme-on-background); background-color: rgba(0, 0, 0, .5); border-radius: 4px; pointer-events: none; font-variant-numeric: tabular-nums; }
-.mp4wp-reset { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: 2px; border-radius: 50%; cursor: pointer; font-size: 12px; line-height: 1; opacity: .4; user-select: none; transition: all .15s ease; }
-.mp4wp-reset:hover { opacity: 1; background-color: var(--b3-theme-surface); color: var(--b3-theme-primary); }
-.b3-dialog__content:has(.mp4wp-sec-mark) { padding: 4px 18px 22px; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label { padding: 8px 10px; border-radius: 8px; transition: background-color .15s ease; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:hover { background-color: var(--b3-list-hover); }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark) { margin: 20px 0 6px; padding: 0 2px 6px; border-top: none; border-bottom: 1px solid var(--b3-border-color); border-radius: 0; background-color: transparent; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark):hover { background-color: transparent; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark) .b3-label__text { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; letter-spacing: .03em; opacity: .9; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark) .b3-label__text::before { content: ""; width: 3px; height: 13px; border-radius: 2px; background-color: var(--b3-theme-primary); }
-.b3-dialog__content:has(.mp4wp-sec-mark) input[type="search"] { border-radius: 8px; }
-.mp4wp-range { width: 230px; }
-.mp4wp-slider { accent-color: var(--b3-theme-primary); }
-.mp4wp-value { min-width: 48px; padding: 2px 6px; border-radius: 6px; background-color: var(--b3-theme-surface); text-align: center; }
-.mp4wp-rating { gap: 8px; max-width: 360px; }
-.mp4wp-rating__item { padding: 4px 12px; border: 1px solid var(--b3-border-color); border-radius: 999px; cursor: pointer; user-select: none; transition: all .15s ease; }
-.mp4wp-rating__item:hover { border-color: var(--b3-theme-primary); }
+.mp4wp-group { position: sticky; top: 0; z-index: 1; padding: 6px 10px; font-size: 12px; font-weight: 600; opacity: .7; border-bottom: 1px solid var(--b3-border-color); background-color: var(--b3-theme-surface); }
+.mp4wp-rating { display: flex; flex-wrap: wrap; gap: 6px; max-width: 360px; }
+.mp4wp-rating__item { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border: 1px solid var(--b3-border-color); border-radius: 999px; font-size: 12px; line-height: 1.6; cursor: pointer; user-select: none; transition: border-color .15s ease, color .15s ease, background-color .15s ease; }
+.mp4wp-rating__item:hover { border-color: var(--b3-theme-primary); color: var(--b3-theme-primary); }
 .mp4wp-rating__item input { display: none; }
 .mp4wp-rating__item:has(input:checked) { border-color: var(--b3-theme-primary); color: var(--b3-theme-primary); background-color: color-mix(in srgb, var(--b3-theme-primary) 12%, transparent); }
-.mp4wp-lib { width: 340px; max-height: 230px; border-radius: 10px; background-color: var(--b3-theme-surface); }
-.mp4wp-group { position: sticky; top: 0; z-index: 1; }
-.mp4wp-item { border-bottom: none; padding: 7px 12px; }
-.mp4wp-item--on { border-radius: 6px; }
-.mp4wp-item--on::before { content: ""; width: 3px; height: 14px; border-radius: 2px; background-color: var(--b3-theme-primary); margin-right: 2px; }
-.mp4wp-status { font-variant-numeric: tabular-nums; }
+.mp4wp-perf { position: fixed; right: 12px; bottom: 12px; z-index: 9999; padding: 4px 8px; font-size: 12px; line-height: 1.4; color: var(--b3-theme-on-background); background-color: rgba(0, 0, 0, .5); border-radius: 4px; pointer-events: none; font-variant-numeric: tabular-nums; }
+.mp4wp-reset { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: 2px; border-radius: 50%; cursor: pointer; font-size: 12px; line-height: 1; opacity: .4; user-select: none; transition: opacity .15s ease, background-color .15s ease; }
+.mp4wp-reset:hover { opacity: 1; background-color: var(--b3-theme-surface); color: var(--b3-theme-primary); }
 .mp4wp-danger { border-color: var(--b3-theme-error) !important; color: var(--b3-theme-error) !important; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-rating) { flex-wrap: wrap; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-rating) .mp4wp-rating { flex: 0 0 100%; max-width: none; margin-top: 10px; gap: 12px 18px; }
-.mp4wp-rating__item { padding: 6px 18px; font-size: 14px; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark) { margin-top: 24px; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark) .b3-label__text { font-size: 15px; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label { margin: 4px 0; padding: 9px 10px; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark) { margin: 36px 0 18px; padding: 0 2px 9px; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark) .b3-label__text { color: var(--b3-theme-primary); }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark) { border-bottom-color: color-mix(in srgb, var(--b3-theme-primary) 40%, transparent); }
-.mp4wp-examples { white-space: pre-line; font-family: var(--b3-font-family-code, monospace); font-size: 12px; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-examples) { flex-wrap: wrap; }
-.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-examples) .mp4wp-examples { flex: 0 0 100%; max-width: none; margin-top: 6px; }
+/* ===== 设置页布局规范：标签左对齐、控件右对齐、大分类用留白+标题竖线分隔，不使用横向分割线 ===== */
+.b3-dialog__content:has(.mp4wp-sec-mark) { max-width: 95%; margin: 0 auto; padding: 16px 20px 24px; box-sizing: border-box; }
+/* 每个设置项：两端对齐，标签在左、控件在右，所有控件右端落在同一条垂直线 */
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 38px; padding: 8px 2px; margin: 0; border: none; border-radius: 0; background-color: transparent; }
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:hover { background-color: transparent; }
+/* 多行控件顶部对齐，避免与单行标签基线错位 */
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(textarea),
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-lib),
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-examples) { align-items: flex-start; padding-top: 11px; }
+/* 大分类标题：独占整行、靠左、加粗；与上一分类留 40px 空白作主要分隔，不画横向分割线 */
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark) { display: block; min-height: 0; margin: 40px 2px 14px; padding: 0; border: none; }
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark):first-child { margin-top: 6px; }
+/* 标题左侧主题色短竖线：纵向 accent 锚定分组，替代横向分割线 */
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark) .b3-label__text { display: block; font-size: 14px; font-weight: 600; letter-spacing: .2px; color: var(--b3-theme-on-background); text-align: left; opacity: 1; padding-left: 10px; border-left: 3px solid var(--b3-theme-primary); }
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-sec-mark) .b3-label__text::before { content: none; }
+/* 普通设置项标签：靠左 */
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label .b3-label__text { font-size: 13.5px; text-align: left; }
+/* 按钮：靠右排列，统一最小宽度 */
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label .b3-button { min-width: 96px; justify-content: center; }
+/* 同类控件宽度随窗口伸缩（240–420px），右端对齐到同一垂直线 */
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label .b3-select,
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label textarea.b3-text-field,
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label input[type="search"] { width: clamp(240px, 30vw, 420px) !important; max-width: 100%; box-sizing: border-box; }
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label .mp4wp-lib { width: clamp(240px, 30vw, 420px); }
+.b3-dialog__content:has(.mp4wp-sec-mark) input[type="search"] { border-radius: var(--b3-border-radius); }
+/* 内容分级：标题在上，按钮组在下方整行横排、不换行 */
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-rating) { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 10px; padding-top: 10px; }
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-rating) .b3-label__text { width: auto; }
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label .mp4wp-rating { width: 100%; max-width: none; flex-wrap: nowrap; justify-content: flex-start; gap: 8px; overflow-x: auto; }
+/* 示例文字：靠左、等宽，宽度随窗口伸缩 */
+.mp4wp-examples { display: flex; flex-direction: column; gap: 2px; width: clamp(240px, 30vw, 420px); max-width: 100%; white-space: normal; font-family: var(--b3-font-family-code, monospace); font-size: 12px; line-height: 1.6; text-align: left; }
+.mp4wp-examples > div { word-break: break-all; }
+/* 底部说明：左对齐灰字，不居中，与上方分类拉开 */
+.b3-dialog__content:has(.mp4wp-sec-mark) .b3-label:has(.mp4wp-note) { display: block; min-height: 0; padding: 10px 2px 0; margin-top: 12px; }
+.mp4wp-note { max-width: none; line-height: 1.6; text-align: left; }
 .mp4wp-lib-dialog { padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 12px; height: 100%; box-sizing: border-box; }
 .mp4wp-lib-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
 .mp4wp-lib-toolbar input[type="search"] { flex: 1 1 200px; border-radius: 8px; }
@@ -346,8 +390,26 @@ const PANEL_CSS = `
 .mp4wp-undolist { flex: 0 0 auto; }
 .mp4wp-list-chip { padding: 5px 14px; font-size: 13px; min-height: 26px; flex: 0 1 auto; }
 .mp4wp-list-chip__x { padding: 0 2px; }
-.mp4wp-volume-row { gap: 10px; }
+.mp4wp-volume-row { gap: 10px 18px; }
+.mp4wp-lib-pair { display: flex; align-items: center; gap: 10px; flex: 1 1 0; min-width: 0; }
+.mp4wp-lib-pair .mp4wp-range { flex: 1 1 120px; width: auto; min-width: 120px; max-width: 320px; }
+.mp4wp-lib-pair .mp4wp-mask-group { margin-left: 0; flex-wrap: nowrap; }
 .mp4wp-mask-group { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.mp4wp-pagebg-dialog { display: flex; flex-direction: column; gap: 10px; width: 100%; min-height: 260px; max-height: 70vh; box-sizing: border-box; }
+.mp4wp-pagebg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mp4wp-pagebg-head__title { font-size: 13px; font-weight: 600; color: var(--b3-theme-on-background); }
+.mp4wp-pagebg-add { min-width: 28px; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; line-height: 1; }
+.mp4wp-pagebg-list { flex: 1 1 auto; min-height: 140px; max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius); }
+.mp4wp-pagebg-empty { padding: 24px 8px; text-align: center; font-size: 12px; opacity: .6; }
+.mp4wp-pagebg-row { display: flex; align-items: center; gap: 8px; }
+.mp4wp-pagebg-row__name { flex: 1 1 auto; min-width: 0; height: 26px; padding: 2px 8px; font-size: 13px; }
+.mp4wp-pagebg-row__edit { flex: 0 0 auto; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; cursor: pointer; font-size: 13px; line-height: 1; opacity: .55; user-select: none; }
+.mp4wp-pagebg-row__edit:hover { opacity: 1; color: var(--b3-theme-primary); }
+.mp4wp-pagebg-row__del { flex: 0 0 auto; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; cursor: pointer; font-size: 14px; line-height: 1; opacity: .55; user-select: none; }
+.mp4wp-pagebg-row__del:hover { opacity: 1; color: var(--b3-theme-error); }
+.mp4wp-pagebg-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.mp4wp-pagebg-add-dialog { display: flex; flex-direction: column; gap: 10px; width: 100%; box-sizing: border-box; }
+.mp4wp-pagebg-add-dialog textarea.b3-text-field { width: 100%; box-sizing: border-box; min-height: 72px; }
 `;
 
 function nodeRequire(id) {
@@ -572,6 +634,205 @@ function slider(config) {
         config.onInput(value);
     });
     return el("div", {class: "mp4wp-range"}, input, valueNode, reset);
+}
+
+function normalizePageTitle(value) {
+    return String(value || "")
+        .replace(/\([^)]*\)/g, "")
+        .replace(/（[^）]*）/g, "")
+        .replace(/\s+/g, "")
+        .trim()
+        .toLowerCase();
+}
+
+function extractPageTitleKeyword(name) {
+    const match = /-([^-]+)-/.exec(String(name || ""));
+    if (!match) {
+        return "";
+    }
+    return normalizePageTitle(match[1]);
+}
+
+function cleanCustomSelector(value) {
+    const text = String(value || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 400);
+    if (!text || /[{};]/.test(text)) {
+        return "";
+    }
+    return text;
+}
+
+function isValidCustomSelector(selector) {
+    try {
+        document.querySelectorAll(selector);
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+function cssEscapeIdent(value) {
+    const text = String(value || "");
+    if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+        try {
+            return CSS.escape(text);
+        } catch (e) {
+            // 忽略
+        }
+    }
+    return text.replace(/[^a-zA-Z0-9_-]/g, ch => `\\${ch}`);
+}
+
+function classPriority(name) {
+    const text = String(name || "");
+    if (!text) {
+        return -100;
+    }
+    let score = 0;
+    if (/^(sph|b3|protyle|av|am|rm|sy|fn|sy__)[-_]?/i.test(text)) {
+        score += 6;
+    }
+    if (/[-_]/.test(text)) {
+        score += 2;
+    }
+    if (/(active|hover|focus|open|show|visible|hidden|selected|checked|disabled|expanded|collapsed)$/i.test(text)) {
+        score -= 4;
+    }
+    if (["[", "]", ":", "(", ")", "!", ",", "/"].some(ch => text.includes(ch))) {
+        score -= 8;
+    }
+    if (/^\d/.test(text)) {
+        score -= 8;
+    }
+    if (/^[a-z0-9]+$/i.test(text) && text.length <= 12) {
+        score -= 2;
+    }
+    return score;
+}
+
+function buildAutoSelector(target) {
+    if (!target || !target.tagName) {
+        return "";
+    }
+    const tag = target.tagName.toLowerCase();
+    const esc = cssEscapeIdent;
+    const liveCount = selector => {
+        try {
+            return document.querySelectorAll(selector).length;
+        } catch (e) {
+            return -1;
+        }
+    };
+    const id = String((target.getAttribute && target.getAttribute("id")) || "").trim();
+    if (id) {
+        const sel = `#${esc(id)}`;
+        if (liveCount(sel) === 1) {
+            return sel;
+        }
+    }
+    const classes = Array.from(target.classList || []).filter(Boolean);
+    classes.sort((a, b) => classPriority(b) - classPriority(a));
+    const top = classes.slice(0, 8);
+    for (const cls of top) {
+        const sel = `${tag}.${esc(cls)}`;
+        if (liveCount(sel) === 1) {
+            return sel;
+        }
+    }
+    for (let i = 0; i < top.length; i++) {
+        for (let j = i + 1; j < top.length; j++) {
+            const two = `${tag}.${esc(top[i])}.${esc(top[j])}`;
+            if (liveCount(two) === 1) {
+                return two;
+            }
+            for (let k = j + 1; k < top.length; k++) {
+                const three = `${two}.${esc(top[k])}`;
+                if (liveCount(three) === 1) {
+                    return three;
+                }
+            }
+        }
+    }
+    for (const attr of ["data-type", "data-testid", "data-id", "data-node-id", "aria-label", "name", "role", "type"]) {
+        const val = String((target.getAttribute && target.getAttribute(attr)) || "");
+        if (val && val.length <= 80) {
+            const sel = `${tag}[${attr}="${val.replace(/(["\\])/g, "\\$1")}"]`;
+            if (liveCount(sel) === 1) {
+                return sel;
+            }
+        }
+    }
+    if (liveCount(tag) === 1) {
+        return tag;
+    }
+    if (top.length) {
+        if (classPriority(top[0]) > 0) {
+            return `${tag}.${esc(top[0])}`;
+        }
+        return `${tag}${top.slice(0, 2).map(cls => `.${esc(cls)}`).join("")}`;
+    }
+    return tag;
+}
+
+function parseSelectorInput(value) {
+    const raw = String(value || "").trim();
+    if (!raw) {
+        return {selector: "", html: false};
+    }
+    if (!raw.startsWith("<")) {
+        return {selector: cleanCustomSelector(raw), html: false};
+    }
+    try {
+        const tpl = document.createElement("template");
+        tpl.innerHTML = raw;
+        const first = tpl.content ? tpl.content.firstElementChild : null;
+        if (!first) {
+            return {selector: "", html: true};
+        }
+        return {selector: cleanCustomSelector(buildAutoSelector(first)), html: true};
+    } catch (e) {
+        return {selector: "", html: true};
+    }
+}
+
+function splitSelectorList(value) {
+    const text = String(value || "");
+    const parts = [];
+    let depth = 0;
+    let quote = "";
+    let current = "";
+    for (const ch of text) {
+        if (quote) {
+            current += ch;
+            if (ch === quote) {
+                quote = "";
+            }
+            continue;
+        }
+        if (ch === '"' || ch === "'") {
+            quote = ch;
+            current += ch;
+            continue;
+        }
+        if (ch === "(" || ch === "[") {
+            depth += 1;
+        } else if (ch === ")" || ch === "]") {
+            depth = Math.max(0, depth - 1);
+        }
+        if (ch === "," && depth === 0) {
+            const part = current.trim();
+            if (part) {
+                parts.push(part);
+            }
+            current = "";
+            continue;
+        }
+        current += ch;
+    }
+    const tail = current.trim();
+    if (tail) {
+        parts.push(tail);
+    }
+    return parts;
 }
 
 async function scanVideos(weDirs, customDirs) {
@@ -994,10 +1255,20 @@ class WallpaperLayer {
         this.themeTimer = null;
         this.shown = false;
         this.fadeTimer = null;
+        this.fadeRaf = 0;
         this.unmute = false;
         this.cssSig = "";
         this.cssTimer = 0;
         this.cssCfg = null;
+        this.fixedMaskRows = new Set();
+        this.fixedMaskRaf = 0;
+        this.fixedMaskBound = false;
+        this.fixedMaskHandler = null;
+        this.tabWatchBound = false;
+        this.tabBars = [];
+        this.tabBarObserver = null;
+        this.tabClickHandler = null;
+        this.tabTitleRaf = 0;
     }
 
     mount() {
@@ -1036,19 +1307,19 @@ class WallpaperLayer {
         this.video = video;
         this.mask = mask;
         this.observer = new MutationObserver(() => {
-            if (this.cfg && this.root && this.root.style.display !== "none") {
-                this.rebuildCss(this.cfg);
-                if (this.themeTimer) {
-                    clearTimeout(this.themeTimer);
-                }
-                this.themeTimer = setTimeout(() => {
-                    this.themeTimer = null;
-                    if (this.cfg && this.root && this.root.style.display !== "none") {
-                        this.themeCache = null;
-                        this.rebuildCss(this.cfg);
-                    }
-                }, 200);
+            if (!this.cfg || !this.root || this.root.style.display === "none") {
+                return;
             }
+            if (this.themeTimer) {
+                clearTimeout(this.themeTimer);
+            }
+            this.themeTimer = setTimeout(() => {
+                this.themeTimer = null;
+                if (this.cfg && this.root && this.root.style.display !== "none") {
+                    this.themeCache = null;
+                    this.rebuildCss(this.cfg);
+                }
+            }, 150);
         });
         this.observer.observe(document.documentElement, {
             attributes: true,
@@ -1106,6 +1377,235 @@ class WallpaperLayer {
         return value;
     }
 
+    readActiveTabTitle() {
+        const selectors = [
+            '.layout__wnd--active .layout-tab-bar [data-type="tab-header"].item--focus .item__text',
+            '.layout__wnd--active .layout-tab-bar [data-type="tab-header"].item--focus',
+            '.layout-tab-bar [data-type="tab-header"].item--focus .item__text',
+            '.layout-tab-bar [data-type="tab-header"].item--focus',
+        ];
+        for (const selector of selectors) {
+            const node = document.querySelector(selector);
+            if (node) {
+                const text = String(node.textContent || "").trim();
+                if (text) {
+                    return text;
+                }
+            }
+        }
+        return "";
+    }
+
+    bindTabBars() {
+        if (!this.tabBarObserver) {
+            return;
+        }
+        const bars = Array.from(document.querySelectorAll(".layout-tab-bar"));
+        for (const bar of bars) {
+            if (!this.tabBars.includes(bar)) {
+                this.tabBars.push(bar);
+                this.tabBarObserver.observe(bar, {childList: true, subtree: true, attributes: true, attributeFilter: ["class"]});
+            }
+        }
+        this.tabBars = this.tabBars.filter(bar => {
+            if (bar.isConnected) {
+                return true;
+            }
+            try {
+                this.tabBarObserver.unobserve(bar);
+            } catch (e) {
+                // 忽略
+            }
+            return false;
+        });
+    }
+
+    syncTabTitleClass() {
+        const root = document.documentElement;
+        for (const cls of Array.from(root.classList)) {
+            if (cls.startsWith("mp4wp-pg-")) {
+                root.classList.remove(cls);
+            }
+        }
+        const title = normalizePageTitle(this.readActiveTabTitle());
+        const list = this.cfg && Array.isArray(this.cfg.pluginPageBg) ? this.cfg.pluginPageBg : [];
+        for (let i = 0; i < list.length; i++) {
+            const item = list[i];
+            const keyword = extractPageTitleKeyword(item && item.name);
+            if (!keyword) {
+                continue;
+            }
+            if (title && title.includes(keyword)) {
+                root.classList.add(`mp4wp-pg-${i}`);
+            }
+        }
+    }
+
+    scheduleTabTitleSync() {
+        if (!this.tabWatchBound || this.tabTitleRaf) {
+            return;
+        }
+        this.tabTitleRaf = requestAnimationFrame(() => {
+            this.tabTitleRaf = 0;
+            if (this.tabWatchBound) {
+                this.bindTabBars();
+                this.syncTabTitleClass();
+            }
+        });
+    }
+
+    startTabWatch() {
+        if (this.tabWatchBound) {
+            this.scheduleTabTitleSync();
+            return;
+        }
+        this.tabWatchBound = true;
+        this.tabBars = [];
+        this.tabBarObserver = new MutationObserver(() => this.scheduleTabTitleSync());
+        this.tabClickHandler = event => {
+            if (event.type === "keydown" && !event.ctrlKey && !event.metaKey) {
+                return;
+            }
+            this.scheduleTabTitleSync();
+        };
+        document.addEventListener("click", this.tabClickHandler, true);
+        document.addEventListener("keydown", this.tabClickHandler, true);
+        this.bindTabBars();
+        this.syncTabTitleClass();
+    }
+
+    stopTabWatch() {
+        if (!this.tabWatchBound) {
+            return;
+        }
+        this.tabWatchBound = false;
+        if (this.tabBarObserver) {
+            this.tabBarObserver.disconnect();
+            this.tabBarObserver = null;
+        }
+        if (this.tabClickHandler) {
+            document.removeEventListener("click", this.tabClickHandler, true);
+            document.removeEventListener("keydown", this.tabClickHandler, true);
+            this.tabClickHandler = null;
+        }
+        if (this.tabTitleRaf) {
+            cancelAnimationFrame(this.tabTitleRaf);
+            this.tabTitleRaf = 0;
+        }
+        this.tabBars = [];
+        for (const cls of Array.from(document.documentElement.classList)) {
+            if (cls.startsWith("mp4wp-pg-")) {
+                document.documentElement.classList.remove(cls);
+            }
+        }
+    }
+
+    startFixedMask() {
+        if (this.fixedMaskBound) {
+            return;
+        }
+        this.fixedMaskBound = true;
+        this.fixedMaskHandler = () => this.scheduleFixedMask();
+        document.addEventListener("scroll", this.fixedMaskHandler, {capture: true, passive: true});
+        window.addEventListener("resize", this.fixedMaskHandler, {passive: true});
+        this.scheduleFixedMask();
+    }
+
+    stopFixedMask() {
+        if (!this.fixedMaskBound) {
+            return;
+        }
+        this.fixedMaskBound = false;
+        document.removeEventListener("scroll", this.fixedMaskHandler, true);
+        window.removeEventListener("resize", this.fixedMaskHandler);
+        this.fixedMaskHandler = null;
+        if (this.fixedMaskRaf) {
+            cancelAnimationFrame(this.fixedMaskRaf);
+            this.fixedMaskRaf = 0;
+        }
+        this.clearFixedMask();
+    }
+
+    scheduleFixedMask() {
+        if (!this.fixedMaskBound || this.fixedMaskRaf) {
+            return;
+        }
+        this.fixedMaskRaf = requestAnimationFrame(() => {
+            this.fixedMaskRaf = 0;
+            if (this.fixedMaskBound) {
+                this.syncFixedMask();
+            }
+        });
+    }
+
+    clearFixedMask() {
+        if (!this.fixedMaskRows) {
+            return;
+        }
+        for (const row of this.fixedMaskRows) {
+            if (row.style) {
+                row.style.removeProperty("clip-path");
+            }
+        }
+        this.fixedMaskRows.clear();
+    }
+
+    syncFixedMask() {
+        const active = new Set();
+        const containers = document.querySelectorAll(".layout__center .av__container");
+        if (!containers.length) {
+            if (this.fixedMaskRows.size) {
+                this.clearFixedMask();
+            }
+            return;
+        }
+        for (const container of containers) {
+            const views = container.querySelector(".av__views--fixed");
+            const head = container.querySelector(".av__row--header--fixed");
+            if (!views && !head) {
+                continue;
+            }
+            let top = Infinity;
+            let bottom = -Infinity;
+            for (const el of [views, head]) {
+                if (!el) {
+                    continue;
+                }
+                const rect = el.getBoundingClientRect();
+                if (rect.height > 0) {
+                    top = Math.min(top, rect.top);
+                    bottom = Math.max(bottom, rect.bottom);
+                }
+            }
+            if (!isFinite(top) || bottom <= top) {
+                continue;
+            }
+            const rows = container.querySelectorAll(".av__scroll .av__row:not(.av__row--header)");
+            for (const row of rows) {
+                const rect = row.getBoundingClientRect();
+                if (rect.height <= 0 || rect.bottom <= top) {
+                    continue;
+                }
+                if (rect.top >= bottom) {
+                    if (this.fixedMaskRows.delete(row)) {
+                        row.style.removeProperty("clip-path");
+                    }
+                    continue;
+                }
+                const clip = Math.min(rect.height, Math.max(0, bottom - rect.top));
+                row.style.clipPath = `inset(${Math.ceil(clip)}px 0 0 0)`;
+                this.fixedMaskRows.add(row);
+                active.add(row);
+            }
+        }
+        for (const row of Array.from(this.fixedMaskRows)) {
+            if (!active.has(row)) {
+                row.style.removeProperty("clip-path");
+                this.fixedMaskRows.delete(row);
+            }
+        }
+    }
+
     rebuildCss(cfg) {
         if (!this.styleEl) {
             return;
@@ -1118,7 +1618,12 @@ class WallpaperLayer {
         const surfaceAlpha = clamp(alpha + 0.08, 0, 1);
         const lighter = rgb.map(v => Math.min(255, v + 14));
         const dockAlpha = clamp(num(cfg.dockOpacity, 0.9), 0, 1);
-        const sig = `${this.themeKey()}|${strength.toFixed(3)}|${dockAlpha.toFixed(3)}`;
+        const quoteBlur = cfg.quoteBlur !== false;
+        const pageBgList = Array.isArray(cfg.pluginPageBg) ? cfg.pluginPageBg : [];
+        const pageBgSig = pageBgList.map(item => (item && typeof item === "object"
+            ? `${item.selector || ""}\u0002${item.name || ""}\u0002${item.enabled === false ? 0 : 1}`
+            : "")).join("\u0001");
+        const sig = `${this.themeKey()}|${strength.toFixed(3)}|${dockAlpha.toFixed(3)}|${quoteBlur ? 1 : 0}|${pageBgSig}`;
         if (sig === this.cssSig) {
             return;
         }
@@ -1129,6 +1634,44 @@ class WallpaperLayer {
             `--b3-theme-surface: ${toRgba(rgb, surfaceAlpha)} !important;`,
             `--b3-theme-surface-light: ${toRgba(lighter, clamp(surfaceAlpha + 0.04, 0, 1))} !important;`,
         ].join(" ");
+        const quoteCss = quoteBlur ? `
+/* 引述块毛玻璃：单层低半径模糊，控制性能开销 */
+html.mp4wp #layouts .layout__center .protyle-wysiwyg .bq {
+    background-color: ${toRgba(rgb, GLASS_ALPHA)} !important;
+    -webkit-backdrop-filter: blur(${GLASS_BLUR_PX}px) !important;
+    backdrop-filter: blur(${GLASS_BLUR_PX}px) !important;
+}` : "";
+        const pageBgSelectors = [];
+        pageBgList.forEach((item, index) => {
+            if (!item || item.enabled === false || typeof item.selector !== "string" || !item.selector.trim()) {
+                return;
+            }
+            const keyword = extractPageTitleKeyword(item.name);
+            if (!keyword) {
+                return;
+            }
+            const gate = `.mp4wp-pg-${index}`;
+            for (const part of splitSelectorList(item.selector)) {
+                let scoped;
+                if (/^html(?![\w-])/i.test(part)) {
+                    scoped = `html.mp4wp${gate}${part.slice(4)}`;
+                } else if (/^:root(?![\w-])/i.test(part)) {
+                    scoped = `html.mp4wp${gate}${part.slice(5)}`;
+                } else {
+                    scoped = `html.mp4wp${gate} ${part}`;
+                }
+                if (!pageBgSelectors.includes(scoped)) {
+                    pageBgSelectors.push(scoped);
+                }
+            }
+        });
+        const pageBgCss = pageBgSelectors.length ? `
+/* 自定义其他插件文档页弹窗背景：与引述块一致的毛玻璃模糊；元素不存在或无页标题关键词时不命中，无轮询 */
+${pageBgSelectors.map(sel => `${sel}:not(#mp4wp-pb1):not(#mp4wp-pb2) {
+    background-color: ${toRgba(rgb, GLASS_ALPHA)} !important;
+    -webkit-backdrop-filter: blur(${GLASS_BLUR_PX}px) !important;
+    backdrop-filter: blur(${GLASS_BLUR_PX}px) !important;
+}`).join("\n")}` : "";
         this.styleEl.textContent = `${BASE_CSS}${PANEL_CSS}
 html.mp4wp-vars, html.mp4wp-vars body { ${vars} }
 html.mp4wp body .b3-menu, html.mp4wp body .b3-menu__items,
@@ -1168,6 +1711,19 @@ html.mp4wp #dockRight::before, html.mp4wp #dockRight::after,
 html.mp4wp #dockBottom::before, html.mp4wp #dockBottom::after {
     background-color: transparent !important;
     background-image: none !important;
+}
+${quoteCss}
+${pageBgCss}
+/* 数据库表头吸顶固定时仅隐藏与表头相交的列表部分（由脚本处理） */
+/* 视图与主键之间的白色分割线 */
+html.mp4wp #layouts .layout__center .av__container > .av__header,
+html.mp4wp #layouts .layout__center .av__container .av__views--fixed {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.5) !important;
+}
+/* 斜杠菜单与选中文字工具栏：背景透明度仅跟随“界面透明强度（明/暗色）” */
+html.mp4wp-vars #layouts .protyle-hint,
+html.mp4wp-vars #layouts .layout__center .protyle-toolbar {
+    background-color: ${toRgba(rgb, alpha)} !important;
 }`;
     }
 
@@ -1179,6 +1735,12 @@ html.mp4wp #dockBottom::before, html.mp4wp #dockBottom::after {
         document.documentElement.classList.add("mp4wp");
         document.documentElement.classList.add("mp4wp-vars");
         this.scheduleCss(cfg);
+        this.startTabWatch();
+        if (cfg.fixedHeaderMask !== false) {
+            this.startFixedMask();
+        } else {
+            this.stopFixedMask();
+        }
 
         this.mask.style.backgroundColor = parseColor(cfg.maskColor) ? cfg.maskColor : "#000000";
         this.mask.style.opacity = String(clamp(num(cfg.maskOpacity, 0.25), 0, 1));
@@ -1225,7 +1787,7 @@ html.mp4wp #dockBottom::before, html.mp4wp #dockBottom::after {
         } else {
             this.cancelFade();
             this.video.style.filter = targetFilter;
-            this.video.style.opacity = "1";
+            this.video.style.opacity = "";
             this.shown = true;
         }
         if (cfg.paused) {
@@ -1310,12 +1872,18 @@ html.mp4wp #dockBottom::before, html.mp4wp #dockBottom::after {
     removeClasses() {
         document.documentElement.classList.remove("mp4wp");
         document.documentElement.classList.remove("mp4wp-vars");
+        this.stopFixedMask();
+        this.stopTabWatch();
     }
 
     cancelFade() {
         if (this.fadeTimer) {
             clearTimeout(this.fadeTimer);
             this.fadeTimer = null;
+        }
+        if (this.fadeRaf) {
+            cancelAnimationFrame(this.fadeRaf);
+            this.fadeRaf = 0;
         }
         if (this.video) {
             this.video.style.transition = "";
@@ -1329,21 +1897,22 @@ html.mp4wp #dockBottom::before, html.mp4wp #dockBottom::after {
         if (!video) {
             return;
         }
-        video.style.transition = `filter ${FADE_IN_MS}ms ease, opacity ${FADE_IN_MS}ms ease`;
-        video.style.filter = `${target} blur(26px)`;
+        video.style.transition = `opacity ${FADE_IN_MS}ms ease`;
+        video.style.filter = target;
         video.style.opacity = "0";
         void video.offsetWidth;
-        requestAnimationFrame(() => {
+        this.fadeRaf = requestAnimationFrame(() => {
+            this.fadeRaf = 0;
             if (!this.shown || !this.video) {
                 return;
             }
-            this.video.style.filter = target;
             this.video.style.opacity = "1";
         });
         this.fadeTimer = setTimeout(() => {
             this.fadeTimer = null;
             if (this.video) {
                 this.video.style.transition = "";
+                this.video.style.opacity = "";
             }
         }, FADE_IN_MS + 200);
     }
@@ -1359,9 +1928,7 @@ html.mp4wp #dockBottom::before, html.mp4wp #dockBottom::after {
             }
             return;
         }
-        video.style.transition = `filter ${FADE_OUT_MS}ms ease, opacity ${FADE_OUT_MS}ms ease`;
-        const current = video.style.filter || "";
-        video.style.filter = `${current} blur(26px)`;
+        video.style.transition = `opacity ${FADE_OUT_MS}ms ease`;
         video.style.opacity = "0";
         this.fadeTimer = setTimeout(() => {
             this.fadeTimer = null;
@@ -1382,6 +1949,8 @@ html.mp4wp #dockBottom::before, html.mp4wp #dockBottom::after {
 
     unmount() {
         this.cancelFade();
+        this.stopFixedMask();
+        this.stopTabWatch();
         if (this.cssTimer) {
             cancelAnimationFrame(this.cssTimer);
             this.cssTimer = 0;
@@ -1444,6 +2013,8 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
         this.thumbCache = new Map();
         this.listsBarEl = null;
         this.createListDialog = null;
+        this.pageBgDialog = null;
+        this.pageBgItemDialog = null;
         this.lists = [];
         this.listUndo = [];
         this.listFilterId = null;
@@ -1589,6 +2160,16 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
         cfg.brightness = clamp(num(raw.brightness, cfg.brightness), 0.4, 1.6);
         cfg.contrast = clamp(num(raw.contrast, cfg.contrast), 0.4, 2);
         cfg.saturation = clamp(num(raw.saturation, cfg.saturation), 0, 2);
+        cfg.quoteBlur = typeof raw.quoteBlur === "boolean" ? raw.quoteBlur : cfg.quoteBlur;
+        cfg.fixedHeaderMask = typeof raw.fixedHeaderMask === "boolean" ? raw.fixedHeaderMask : cfg.fixedHeaderMask;
+        cfg.pluginPageBg = Array.isArray(raw.pluginPageBg)
+            ? raw.pluginPageBg.filter(item => item && typeof item === "object" && typeof item.selector === "string" && cleanCustomSelector(item.selector)).slice(0, MAX_PLUGIN_PAGE_BG).map(item => ({
+                id: typeof item.id === "string" && item.id ? item.id : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+                name: (typeof item.name === "string" && item.name.trim() ? item.name.trim() : "自定义").slice(0, 40),
+                selector: cleanCustomSelector(item.selector),
+                enabled: item.enabled !== false,
+            }))
+            : [];
         cfg.maskColor = parseColor(raw.maskColor) ? String(raw.maskColor) : cfg.maskColor;
         cfg.maskOpacity = clamp(num(raw.maskOpacity, cfg.maskOpacity), 0, 1);
         const legacyStrength = clamp(num(raw.uiStrength, cfg.uiStrength), 0, 1);
@@ -2235,7 +2816,7 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
         const dialog = new Dialog({
             title: this.t("libraryTitle"),
             content: '<div class="b3-dialog__content mp4wp-lib-dialog"></div>',
-            width: "min(960px, 94vw)",
+            width: "min(1000px, 94vw)",
             height: "min(720px, 88vh)",
             destroyCallback: () => this.closeLibrary(),
         });
@@ -2414,16 +2995,47 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
             cfg.maskColor = "#000000";
             this.liveApply();
         });
+        const rateSlider = slider({
+            min: 0.25, max: 2, step: 0.05, value: cfg.rate,
+            defaultValue: 1,
+            format: value => `${value.toFixed(2)}x`,
+            onInput: value => {
+                cfg.rate = value;
+                this.liveApply();
+            },
+        });
+        const blurSlider = slider({
+            min: 0, max: 40, step: 1, value: cfg.blur,
+            defaultValue: 0,
+            format: value => `${Math.round(value)}px`,
+            onInput: value => {
+                cfg.blur = value;
+                this.liveApply();
+            },
+        });
+        const pageBgBtn = el("button", {class: "b3-button b3-button--outline", type: "button", text: t("pluginPageBgEdit")});
+        pageBgBtn.addEventListener("click", () => this.openPageBgDialog());
         root.append(
             el("div", {class: "mp4wp-lib-row mp4wp-volume-row"},
-                el("span", {class: "mp4wp-status", text: t("volume")}),
-                volumeSlider,
-                el("span", {class: "mp4wp-mask-group"},
+                el("span", {class: "mp4wp-lib-pair"},
+                    el("span", {class: "mp4wp-status", text: t("volume")}),
+                    volumeSlider),
+                el("span", {class: "mp4wp-lib-pair"},
+                    el("span", {class: "mp4wp-status", text: t("rate")}),
+                    rateSlider)),
+            el("div", {class: "mp4wp-lib-row mp4wp-volume-row"},
+                el("span", {class: "mp4wp-lib-pair"},
+                    el("span", {class: "mp4wp-status", text: t("mask")}),
+                    maskSlider),
+                el("span", {class: "mp4wp-lib-pair"},
+                    el("span", {class: "mp4wp-status", text: t("blur")}),
+                    blurSlider)),
+            el("div", {class: "mp4wp-lib-row mp4wp-volume-row"},
+                el("span", {class: "mp4wp-lib-pair"},
                     el("span", {class: "mp4wp-status", text: t("maskColor")}),
                     maskColorInput,
-                    maskReset,
-                    el("span", {class: "mp4wp-status", text: t("mask")}),
-                    maskSlider)),
+                    maskReset),
+                el("span", {class: "mp4wp-lib-pair"}, pageBgBtn)),
             el("div", {class: "mp4wp-lib-row"}, search, sortLabel),
             el("div", {class: "mp4wp-lib-row"}, chips),
             el("div", {class: "mp4wp-lib-row"}, cacheLabel, el("span", {class: "mp4wp-hint", text: t("cacheHint")}), limitWrap, this.cacheLabel, clearBtn),
@@ -3247,6 +3859,221 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
         }
     }
 
+    openPageBgDialog() {
+        if (this.disposed || this.pageBgDialog) {
+            return;
+        }
+        const t = (key, ...args) => this.t(key, ...args);
+        const source = Array.isArray(this.config.pluginPageBg) ? this.config.pluginPageBg : [];
+        const draft = source.map(item => ({
+            id: item.id,
+            name: item.name || "",
+            selector: item.selector,
+            enabled: item.enabled !== false,
+        }));
+        const dialog = new Dialog({
+            title: t("pluginPageBgTitle"),
+            content: '<div class="b3-dialog__content mp4wp-pagebg-dialog"></div>',
+            width: "360px",
+            destroyCallback: () => {
+                this.pageBgDialog = null;
+                this.closePageBgItemDialog();
+            },
+        });
+        this.pageBgDialog = dialog;
+        const root = dialog.element.querySelector(".mp4wp-pagebg-dialog");
+        if (!root) {
+            return;
+        }
+        const listEl = el("div", {class: "mp4wp-pagebg-list"});
+        const render = () => {
+            listEl.replaceChildren();
+            if (!draft.length) {
+                listEl.append(el("div", {class: "mp4wp-pagebg-empty", text: t("pluginPageBgEmpty")}));
+                return;
+            }
+            draft.forEach((item, index) => {
+                const nameInput = el("input", {
+                    class: "b3-text-field mp4wp-pagebg-row__name",
+                    type: "text",
+                    placeholder: t("pluginPageBgNamePlaceholder"),
+                    title: item.selector,
+                });
+                nameInput.value = item.name || "";
+                nameInput.addEventListener("input", () => {
+                    item.name = nameInput.value.slice(0, 40);
+                });
+                const editBtn = el("span", {class: "mp4wp-pagebg-row__edit", title: t("pluginPageBgEditItem"), text: "✎"});
+                editBtn.addEventListener("click", () => this.openPageBgItemDialog(draft, render, index));
+                const sw = toggle(item.enabled !== false, value => {
+                    item.enabled = value;
+                });
+                const del = el("span", {class: "mp4wp-pagebg-row__del", title: t("pluginPageBgDelete"), text: "×"});
+                del.addEventListener("click", () => {
+                    draft.splice(index, 1);
+                    if (Array.isArray(this.config.pluginPageBg) && item.id) {
+                        const saved = this.config.pluginPageBg.filter(entry => entry && entry.id !== item.id);
+                        if (saved.length !== this.config.pluginPageBg.length) {
+                            this.config.pluginPageBg = saved;
+                            this.scheduleSave();
+                            this.liveApply();
+                        }
+                    }
+                    render();
+                });
+                listEl.append(el("div", {class: "mp4wp-pagebg-row"}, nameInput, editBtn, sw, del));
+            });
+        };
+        const addBtn = el("button", {class: "b3-button b3-button--outline mp4wp-pagebg-add", type: "button", text: "+", title: t("pluginPageBgAdd")});
+        addBtn.addEventListener("click", () => this.openPageBgItemDialog(draft, render, null));
+        const cancelBtn = el("button", {class: "b3-button b3-button--text", type: "button", text: t("cancel")});
+        cancelBtn.addEventListener("click", () => this.closePageBgDialog());
+        const saveBtn = el("button", {class: "b3-button", type: "button", text: t("pluginPageBgSave")});
+        saveBtn.addEventListener("click", () => {
+            const items = [];
+            draft.forEach((item, index) => {
+                const selector = cleanCustomSelector(item.selector);
+                if (!selector) {
+                    return;
+                }
+                items.push({
+                    id: item.id || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+                    name: String(item.name || "").trim().slice(0, 40) || t("pluginPageBgName", index + 1),
+                    selector,
+                    enabled: item.enabled !== false,
+                });
+            });
+            this.config.pluginPageBg = items.slice(0, MAX_PLUGIN_PAGE_BG);
+            this.scheduleSave();
+            this.liveApply();
+            this.closePageBgDialog();
+        });
+        root.append(
+            el("div", {class: "mp4wp-pagebg-head"},
+                el("span", {class: "mp4wp-pagebg-head__title", text: t("pluginPageBgTitle")}),
+                addBtn),
+            listEl,
+            el("div", {class: "mp4wp-pagebg-foot"}, cancelBtn, saveBtn));
+        render();
+    }
+
+    closePageBgDialog() {
+        const dialog = this.pageBgDialog;
+        this.pageBgDialog = null;
+        if (dialog) {
+            try {
+                dialog.destroy();
+            } catch (e) {
+                // 忽略
+            }
+        }
+    }
+
+    openPageBgItemDialog(draft, onChange, editIndex) {
+        if (this.disposed || this.pageBgItemDialog) {
+            return;
+        }
+        const t = (key, ...args) => this.t(key, ...args);
+        const editing = typeof editIndex === "number" && !!draft[editIndex];
+        const dialog = new Dialog({
+            title: t(editing ? "pluginPageBgEditItem" : "pluginPageBgAdd"),
+            content: '<div class="b3-dialog__content mp4wp-pagebg-add-dialog"></div>',
+            width: "380px",
+            destroyCallback: () => {
+                this.pageBgItemDialog = null;
+            },
+        });
+        this.pageBgItemDialog = dialog;
+        const root = dialog.element.querySelector(".mp4wp-pagebg-add-dialog");
+        if (!root) {
+            return;
+        }
+        const input = el("textarea", {
+            class: "b3-text-field mp4wp-pagebg-add-input",
+            rows: "3",
+            placeholder: t("pluginPageBgPlaceholder"),
+            spellcheck: "false",
+        });
+        input.style.fontFamily = "var(--b3-font-family-code, monospace)";
+        input.style.fontSize = "12px";
+        input.style.resize = "vertical";
+        if (editing) {
+            input.value = draft[editIndex].selector || "";
+        }
+        const hint = el("div", {class: "mp4wp-hint", text: t("pluginPageBgSelectorHint")});
+        const cancelBtn = el("button", {class: "b3-button b3-button--text", type: "button", text: t("cancel")});
+        const okBtn = el("button", {class: "b3-button", type: "button", text: t("pluginPageBgConfirm")});
+        const submit = () => {
+            const parsed = parseSelectorInput(input.value);
+            const selector = parsed.selector;
+            if (!selector) {
+                showMessage(parsed.html ? t("pluginPageBgUnrecognized") : t("pluginPageBgEmptySelector"));
+                input.focus();
+                return;
+            }
+            if (!isValidCustomSelector(selector)) {
+                showMessage(t("pluginPageBgInvalid"));
+                input.focus();
+                return;
+            }
+            if (draft.some((item, index) => index !== editIndex && cleanCustomSelector(item.selector) === selector)) {
+                showMessage(t("pluginPageBgDuplicate"));
+                input.focus();
+                return;
+            }
+            if (!editing && draft.length >= MAX_PLUGIN_PAGE_BG) {
+                showMessage(t("pluginPageBgLimit", MAX_PLUGIN_PAGE_BG));
+                return;
+            }
+            let matchCount = 0;
+            try {
+                matchCount = document.querySelectorAll(selector).length;
+            } catch (e) {
+                matchCount = 0;
+            }
+            if (editing) {
+                draft[editIndex].selector = selector;
+            } else {
+                draft.push({
+                    id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+                    name: t("pluginPageBgName", draft.length + 1),
+                    selector,
+                    enabled: true,
+                });
+            }
+            this.closePageBgItemDialog();
+            if (typeof onChange === "function") {
+                onChange();
+            }
+            showMessage(matchCount > 0 ? t("pluginPageBgMatchCount", matchCount) : t("pluginPageBgMatchNone"));
+        };
+        input.addEventListener("keydown", event => {
+            if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+                event.preventDefault();
+                submit();
+            }
+        });
+        okBtn.addEventListener("click", submit);
+        cancelBtn.addEventListener("click", () => this.closePageBgItemDialog());
+        root.append(input, hint, el("div", {class: "mp4wp-pagebg-foot"}, cancelBtn, okBtn));
+        setTimeout(() => {
+            input.focus();
+            input.select();
+        }, 0);
+    }
+
+    closePageBgItemDialog() {
+        const dialog = this.pageBgItemDialog;
+        this.pageBgItemDialog = null;
+        if (dialog) {
+            try {
+                dialog.destroy();
+            } catch (e) {
+                // 忽略
+            }
+        }
+    }
+
     openSetting() {
         if (this.disposed) {
             return;
@@ -3254,8 +4081,8 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
         const cfg = this.config;
         const t = (key, ...args) => this.t(key, ...args);
         const setting = new Setting({
-            width: "min(760px, 92vw)",
-            height: "min(720px, 86vh)",
+            width: "min(1080px, 94vw)",
+            height: "min(700px, 86vh)",
             confirmCallback: () => this.flushSave(),
         });
         this.setting = setting;
@@ -3294,7 +4121,6 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
 
         const makeDirInput = (value, onChange) => {
             const input = el("textarea", {class: "b3-text-field", rows: "2", spellcheck: "false"});
-            input.style.width = "320px";
             input.style.fontFamily = "inherit";
             input.style.fontSize = "13px";
             input.value = value || "";
@@ -3313,7 +4139,15 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
         });
         setting.addItem({
             title: t("weDirExample"),
-            createActionElement: () => el("div", {class: "mp4wp-hint mp4wp-examples", text: t("weDirExamples")}),
+            createActionElement: () => {
+                const box = el("div", {class: "mp4wp-hint mp4wp-examples"});
+                for (const line of String(t("weDirExamples")).split(/\\n|\r?\n/)) {
+                    if (line.trim()) {
+                        box.append(el("div", {text: line}));
+                    }
+                }
+                return box;
+            },
         });
         setting.addItem({
             title: t("customDirLabel"),
@@ -3327,12 +4161,11 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
         const scanBtn = el("button", {class: "b3-button b3-button--outline", type: "button", text: t("scan")});
         setting.addItem({
             title: t("rescan"),
-            createActionElement: () => el("div", {class: "mp4wp-actions"}, scanBtn, statusEl),
+            createActionElement: () => el("div", {class: "mp4wp-actions"}, statusEl, scanBtn),
         });
 
         this.searchText = this.searchText || "";
         const searchInput = el("input", {class: "b3-text-field", type: "search", placeholder: t("searchPlaceholder")});
-        searchInput.style.width = "320px";
         searchInput.value = this.searchText;
         searchInput.addEventListener("input", () => {
             this.searchText = searchInput.value;
@@ -3437,7 +4270,7 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
         renderList();
         setting.addItem({title: t("library"), createActionElement: () => listEl});
         setting.addItem({
-            title: t("libraryOpen"),
+            title: t("libraryButton"),
             createActionElement: () => {
                 const btn = el("button", {class: "b3-button b3-button--outline", type: "button", text: t("libraryOpen")});
                 btn.addEventListener("click", () => this.openLibrary());
@@ -3512,7 +4345,6 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
                 },
             }),
         });
-
         section("secLayout");
         const fitSelect = el("select", {class: "b3-select"});
         for (const [value, label] of [
@@ -3666,9 +4498,8 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
             }),
         });
 
-        section("secSound");
         setting.addItem({
-            title: t("volume"),
+            title: t("secSound"),
             createActionElement: () => slider({
                 min: 0, max: 1, step: 0.05, value: cfg.volume,
                 defaultValue: 0,
@@ -3725,9 +4556,6 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
         });
 
         section("secPerf");
-        const statVideo = el("span", {class: "mp4wp-status", text: cfg.perfMonitor ? `${this.perf.videoFps} fps` : "--"});
-        const statFrame = el("span", {class: "mp4wp-status", text: cfg.perfMonitor ? `${this.perf.frameMs.toFixed(2)} ms` : "--"});
-        const statUi = el("span", {class: "mp4wp-status", text: cfg.perfMonitor ? `${this.perf.uiFps} fps` : "--"});
         setting.addItem({
             title: t("perfEnable"),
             createActionElement: () => toggle(cfg.perfMonitor, value => {
@@ -3736,21 +4564,16 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
                     this.startPerf();
                 } else {
                     this.stopPerf();
-                    statVideo.textContent = "--";
-                    statFrame.textContent = "--";
-                    statUi.textContent = "--";
                 }
                 this.scheduleSave();
             }),
         });
-        this.perf.nodes = {videoFps: statVideo, frameMs: statFrame, uiFps: statUi};
-        setting.addItem({title: t("perfVideoFps"), createActionElement: () => statVideo});
-        setting.addItem({title: t("perfFrameMs"), createActionElement: () => statFrame});
-        setting.addItem({title: t("perfUiFps"), createActionElement: () => statUi});
+        this.perf.nodes = null;
         if (cfg.perfMonitor) {
             this.startPerf();
         }
 
+        section("secOther");
         setting.addItem({
             title: t("fadeIn"),
             description: t("fadeInHint"),
@@ -3760,10 +4583,36 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
                 this.liveApply();
             }),
         });
-
         setting.addItem({
-            title: t("note"),
-            createActionElement: () => el("div", {class: "mp4wp-hint", text: t("hint")}),
+            title: t("quoteBlur"),
+            description: t("quoteBlurHint"),
+            createActionElement: () => toggle(cfg.quoteBlur, value => {
+                cfg.quoteBlur = value;
+                this.liveApply();
+            }),
+        });
+        setting.addItem({
+            title: t("fixedHeaderMask"),
+            description: t("fixedHeaderMaskHint"),
+            createActionElement: () => toggle(cfg.fixedHeaderMask, value => {
+                cfg.fixedHeaderMask = value;
+                this.liveApply();
+            }),
+        });
+        setting.addItem({
+            title: t("pluginPageBg"),
+            description: t("pluginPageBgHint"),
+            createActionElement: () => {
+                const btn = el("button", {class: "b3-button b3-button--outline", type: "button", text: t("pluginPageBgEdit")});
+                btn.addEventListener("click", () => this.openPageBgDialog());
+                return btn;
+            },
+        });
+
+        section("note");
+        setting.addItem({
+            title: "",
+            createActionElement: () => el("div", {class: "mp4wp-hint mp4wp-note", text: t("hint")}),
         });
 
         setting.open(t("panelTitle"));
@@ -3797,6 +4646,8 @@ module.exports = class Mp4WallpaperPlugin extends Plugin {
         this.stopPerf();
         this.removeTopBar();
         this.closeLibrary();
+        this.closePageBgDialog();
+        this.closePageBgItemDialog();
         for (const timer of this.autoPlayTimers) {
             clearTimeout(timer);
         }

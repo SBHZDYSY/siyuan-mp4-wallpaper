@@ -2,7 +2,7 @@
   "name": "siyuan-mp4-wallpaper",
   "author": "SBHZDYSY",
   "url": "https://github.com/SBHZDYSY/siyuan-mp4-wallpaper",
-  "version": "0.8.7",
+  "version": "0.8.30",
   "minAppVersion": "3.8.0",
   "backends": ["windows"],
   "frontends": ["desktop"],
